@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SwiftPDF | Professional Converter</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <style>
+        :root {
+            --primary: #4f46e5;
+            --success: #10b981;
+            --bg: #f8fafc;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: radial-gradient(circle at top right, #e0e7ff, #f8fafc);
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            min-height: 100vh;
+        }
+
+        /* Navigation Logic */
+        .page { display: none; width: 100%; max-width: 700px; padding: 40px 20px; text-align: center; flex-direction: column; align-items: center; }
+        .active { display: flex; }
+
+        /* Step 1: Landing */
+        .landing-btn {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 24px 60px;
+            font-size: 1.8rem;
+            font-weight: 800;
+            border-radius: 20px;
+            cursor: pointer;
+            box-shadow: 0 15px 30px rgba(79, 70, 229, 0.4);
+            transition: all 0.3s ease;
+            margin-top: 30vh;
+        }
+        .landing-btn:hover { transform: scale(1.05); background: #4338ca; }
+
+        /* Step 2: Upload Area */
+        .upload-card {
+            background: white;
+            border: 3px dashed #cbd5e1;
+            padding: 60px 20px;
+            border-radius: 24px;
+            cursor: pointer;
+            width: 90%;
+            transition: 0.3s;
+        }
+        .upload-card:hover { border-color: var(--primary); background: #f5f3ff; }
+
+        /* Grid System */
+        #imageGrid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr); /* 2 columns for neatness */
+            gap: 20px;
+            width: 100%;
+            margin-top: 30px;
+        }
+        @media (min-width: 500px) { #imageGrid { grid-template-columns: repeat(3, 1fr); } }
+
+        .preview-img {
+            width: 100%;
+            aspect-ratio: 1 / 1;
+            object-fit: cover;
+            border-radius: 15px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+
+        /* Buttons */
+        .action-btn {
+            background: var(--primary);
+            color: white;
+            padding: 18px 40px;
+            border-radius: 12px;
+            border: none;
+            font-weight: bold;
+            font-size: 1.1rem;
+            margin: 40px 0;
+            cursor: pointer;
+            width: 250px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        #downloadBtn { background: var(--success); display: none; }
+
+        /* Authentication Overlay */
+        #authOverlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(15, 23, 42, 0.95);
+            backdrop-filter: blur(10px);
+            z-index: 999;
+            justify-content: center; align-items: center;
+        }
+        .auth-modal {
+            background: white;
+            padding: 40px;
+            border-radius: 30px;
+            max-width: 350px;
+            text-align: center;
+        }
+        .google-login-btn {
+            background: white;
+            border: 1px solid #d1d5db;
+            padding: 12px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            width: 100%;
+            cursor: pointer;
+            font-weight: 600;
+        }
+
+        input[type="file"] { display: none; }
+    </style>
+</head>
+<body>
+
+    <div id="page1" class="page active">
+        <button class="landing-btn" onclick="checkAccess()">IMG TO PDF</button>
+    </div>
+
+    <div id="page2" class="page">
+        <label for="imageInput" class="upload-card" id="uploadCard">
+            <h2 style="margin:0; color: #1e293b;">Select Images</h2>
+            <p style="color: #64748b;">Upload images to display them in the grid</p>
+        </label>
+        
+        <input type="file" id="imageInput" accept="image/*" multiple>
+
+        <div id="imageGrid"></div>
+
+        <button id="convertBtn" class="action-btn" style="display:none;" onclick="processPdf()">CONVERT TO PDF</button>
+        
+        <div id="resultStatus" style="display:none; margin-top:20px;">
+            <p style="color: var(--success); font-weight: bold; font-size: 1.2rem;">PDF Created Successfully!</p>
+            <button id="downloadBtn" class="action-btn" onclick="downloadPdf()">DOWNLOAD PDF</button>
+        </div>
+    </div>
+
+    <div id="authOverlay">
+        <div class="auth-modal">
+            <h2>Limit Reached</h2>
+            <p>You've used your 1 free conversion. Please sign in with Google to continue.</p>
+            <button class="google-login-btn" onclick="triggerLogin()">
+                <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/button/google.svg" width="20">
+                Sign in with Google
+            </button>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getAuth, signInWithRedirect, getRedirectResult, onAuthStateChanged, GoogleAuthProvider } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyBfhX4je8mVXhw5SpKeia3KI5-Qn9UmZZc",
+  authDomain: "imgtopdf-c8131.firebaseapp.com",
+  projectId: "imgtopdf-c8131",
+  storageBucket: "imgtopdf-c8131.firebasestorage.app",
+  messagingSenderId: "999061145211",
+  appId: "1:999061145211:web:6916099cf022d2c5ce04de"
+};
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth();
+        const provider = new GoogleAuthProvider();
+
+        let currentUser = null;
+        let pdfInstance = null;
+        let filesList = [];
+
+        // Check login on load
+        onAuthStateChanged(auth, (user) => {
+            if (user) {
+                currentUser = user;
+                document.getElementById('authOverlay').style.display = 'none';
+            } else {
+                getRedirectResult(auth).catch(e => console.error(e));
+            }
+        });
+
+        window.triggerLogin = () => signInWithRedirect(auth, provider);
+
+        window.checkAccess = () => {
+            const hasUsed = localStorage.getItem('user_has_converted');
+            if (hasUsed && !currentUser) {
+                document.getElementById('authOverlay').style.display = 'flex';
+            } else {
+                document.getElementById('page1').classList.remove('active');
+                document.getElementById('page2').classList.add('active');
+            }
+        };
+
+        document.getElementById('imageInput').onchange = function(e) {
+            filesList = Array.from(e.target.files);
+            if (filesList.length === 0) return;
+
+            document.getElementById('uploadCard').style.display = 'none';
+            const grid = document.getElementById('imageGrid');
+            grid.innerHTML = '';
+
+            filesList.forEach(file => {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    const img = document.createElement('img');
+                    img.src = event.target.result;
+                    img.className = 'preview-img';
+                    grid.appendChild(img);
+                };
+                reader.readAsDataURL(file);
+            });
+
+            document.getElementById('convertBtn').style.display = 'block';
+        };
+
+        window.processPdf = async () => {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            
+            for (let i = 0; i < filesList.length; i++) {
+                const data = await new Promise(r => {
+                    const reader = new FileReader();
+                    reader.onload = (e) => r(e.target.result);
+                    reader.readAsDataURL(filesList[i]);
+                });
+                if (i > 0) doc.addPage();
+                doc.addImage(data, 'JPEG', 10, 10, 190, 0);
+            }
+
+            pdfInstance = doc;
+            localStorage.setItem('user_has_converted', 'true');
+            
+            document.getElementById('resultStatus').style.display = 'block';
+            document.getElementById('downloadBtn').style.display = 'block';
+            window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+        };
+
+        window.downloadPdf = () => {
+            if (pdfInstance) pdfInstance.save("swift_converted.pdf");
+        };
+    </script>
+</body>
+  </html>
+  
